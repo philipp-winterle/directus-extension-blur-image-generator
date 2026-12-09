@@ -1,7 +1,7 @@
 import type { HashAlgorithm } from './types';
 import { defineHook } from '@directus/extensions-sdk';
 import ansis from 'ansis';
-import packageJson from '../package.json' assert { type: 'json' };
+import packageJson from '../package.json' with { type: 'json' };
 import { addFilesFields, addSettingsFields } from './utils/migration';
 import { Logger } from 'pino';
 import { generateHashByKey } from './utils/generate_hash_by_key';
@@ -9,7 +9,8 @@ import { regenerate_hashs } from './utils/regenerate_hashs';
 
 const EXTENSION_NAME = ansis.fg(135)(`[ ${packageJson.name.replaceAll("-", " ").toUpperCase()} ] `);
 
-export default defineHook(async(register, context) => {
+// Directus does not await this function, so every handler must be registered synchronously
+export default defineHook((register, context) => {
   const { action, init } = register;
   const {
     services, database, getSchema, logger: baseLogger
@@ -22,52 +23,73 @@ export default defineHook(async(register, context) => {
     msgPrefix: EXTENSION_NAME
   }) as Logger;
 
-  const fieldsService = new FieldsService({
-    knex: database,
-    schema: await getSchema(),
-  });
+  // Unknown until the init handler has read the setting from the database
+  let currentAlgorithm: HashAlgorithm | undefined;
 
-  // Add the settings fields if they don't exist
-  let currentAlgorithm = await addSettingsFields({
-    database,
-    fieldsService,
-    logger
-  });
-
-  logger.info(ansis.yellowBright(`Current Hash algorithm: ${currentAlgorithm}`));
+  // Runs regenerations one after another, so an older pass never overwrites a newer one
+  let regeneration: Promise<void> = Promise.resolve();
+  const queueRegeneration = (run: () => Promise<void>) => {
+    regeneration = regeneration
+      .then(run)
+      .catch((error) => logger.error(error, ansis.redBright('Error while regenerating hashes:')));
+    return regeneration;
+  };
 
   // Validate existing fields
   init("routes.custom.after", async(_meta) => {
-    logger.info("Validating existing fields...");
+    try {
+      logger.info("Validating existing fields...");
 
-    const assetsService = new AssetsService({
-      knex: database,
-      schema: await getSchema(),
-    });
+      const fieldsService = new FieldsService({
+        knex: database,
+        schema: await getSchema(),
+      });
 
-    // Validate existing fields
-    await addFilesFields({
-      database,
-      fieldsService,
-      logger
-    });
+      // Add the settings fields if they don't exist
+      const storedAlgorithm = await addSettingsFields({
+        database,
+        fieldsService,
+        logger
+      });
+      // A settings change during startup wins over the stored value
+      currentAlgorithm ??= storedAlgorithm;
 
-    const itemsService = new ItemsService("directus_files", {
-      knex: database,
-      schema: await getSchema(),
-    });
+      logger.info(ansis.yellowBright(`Current Hash algorithm: ${currentAlgorithm}`));
 
-    // Regenerate all images if needed
-    await regenerate_hashs(itemsService, assetsService, logger, currentAlgorithm);
+      // Validate existing fields
+      await addFilesFields({
+        database,
+        fieldsService,
+        logger
+      });
 
-    logger.info(ansis.greenBright('👍🏻  Blur Image Generator is ready to go!'));
+      const assetsService = new AssetsService({
+        knex: database,
+        schema: await getSchema(),
+      });
+
+      const itemsService = new ItemsService("directus_files", {
+        knex: database,
+        schema: await getSchema(),
+      });
+
+      const algorithm = currentAlgorithm;
+
+      // Regenerate all images if needed, without blocking server startup
+      void queueRegeneration(async() => {
+        await regenerate_hashs(itemsService, assetsService, logger, algorithm);
+        logger.info(ansis.greenBright('👍🏻  Blur Image Generator is ready to go!'));
+      });
+    } catch (error) {
+      logger.error(error, ansis.redBright('Error while initializing Blur Image Generator:'));
+    }
   });
 
   action('files.upload', async(meta, context) => {
     const { payload, key } = meta;
     const { accountability } = context;
 
-    if (!payload.type.includes('image/')) {
+    if (!payload.type?.startsWith('image/') || payload.type.includes('svg')) {
       return;
     }
 
@@ -103,8 +125,8 @@ export default defineHook(async(register, context) => {
     }
   });
 
-  // Event for setting change
-  action('settings.update', async(meta, context) => {
+  // A fresh install has no settings row yet, so the first save emits settings.create
+  const onSettingsChange = async(meta: Record<string, any>, context: { accountability: any }) => {
     const { payload } = meta;
     const { accountability } = context;
     const { blur_image_generator } = payload;
@@ -119,6 +141,7 @@ export default defineHook(async(register, context) => {
     if (currentAlgorithm === algorithm) {
       return;
     }
+    currentAlgorithm = algorithm;
 
     const itemsService = new ItemsService("directus_files", {
       knex: database,
@@ -132,8 +155,9 @@ export default defineHook(async(register, context) => {
     });
 
     // Regenerate all images on selection of a new algorithm
-    await regenerate_hashs(itemsService, assetsService, logger, algorithm, true);
+    await queueRegeneration(() => regenerate_hashs(itemsService, assetsService, logger, algorithm, true));
+  };
 
-    currentAlgorithm = algorithm;
-  });
+  action('settings.update', onSettingsChange);
+  action('settings.create', onSettingsChange);
 });

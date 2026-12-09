@@ -2,6 +2,10 @@
 
 This extension automatically generates blurred image placeholders using either Blurhash or Thumbhash algorithms and stores them as metadata for your Directus files.
 
+## Requirements
+
+Directus 11.5+ or 12, running on Node.js 22+ (Directus 12.6+ itself requires Node.js 26).
+
 ## Installation
 
 There are two primary ways to install this extension:
@@ -30,7 +34,7 @@ After installation, configure the extension through the Directus settings:
 
 Once configured, the extension will automatically generate and store hash values for newly uploaded images. These hashes will be available in the files metadata.
 Once every startup it will check for image files without a blur hash configured and apply it to them.
-If you change the settings to another algorithm it will also apply the new hash to all images again. Be carful if you have a large files set and prepare for some heavy load spikes.
+If you change the settings to another algorithm it will also apply the new hash to all images again. Be careful if you have a large files set and prepare for some heavy load spikes.
 
 > The Hash itself is converted to base64 in case of Thumbhash to prevent escaping errors. So it needs to be converted to binary before transforming into a base64 data url.
 
@@ -214,10 +218,10 @@ export default {
   </div>
 
   <script>
-    document.addEventListener('DOMContentLoaded', function() {
+    document.addEventListener('DOMContentLoaded', async function() {
       // Get image data from Directus API by ID
       const imageId = 'your-image-id'; // Replace with actual image ID
-      const response = await fetch(`/assets/${imageId}?fields=id,blur_img_hash,title`);
+      const response = await fetch(`/files/${imageId}?fields=id,blur_img_hash`);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
