@@ -74,7 +74,7 @@
 		"@directus/extensions-sdk": "14.0.0",
 		"@directus/storage": "^12.0.0",
 		"@directus/types": "^13.1.0",
-		"@jimp/core": "^1.6.0",
+		"@jimp/core": "^2.2.2",
 		"@jimp/wasm-webp": "^1.6.0",
 		"@jsquash/webp": "^1.4.0",
 		"@semantic-release/git": "^10.0.1",
