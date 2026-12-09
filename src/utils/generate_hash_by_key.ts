@@ -29,8 +29,7 @@ export const generateHashByKey = async({
       height: HEIGHT,
       fit: 'fill',
       withoutEnlargement: true,
-      quality: 70,
-      format: "jpeg",
+      format: "png",
       transforms: [
         [
           "ensureAlpha",
