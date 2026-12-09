@@ -1,6 +1,6 @@
 import type { FieldRaw, FieldMeta } from "@directus/types";
 
-type FieldMetaExtend = Omit<FieldMeta, 'id'> & {id?: number};
+type FieldMetaExtend = Omit<FieldMeta, 'id' | 'searchable'> & { id?: number };
 
 interface FieldRawExtend extends Omit<FieldRaw, "meta"> {
     meta: FieldMetaExtend;
